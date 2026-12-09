@@ -1,0 +1,21 @@
+# Pinned to the versions atoloan-backend runs — bump deliberately and run `pip-audit -r requirements.txt`
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+sqlalchemy==2.0.52
+asyncpg==0.31.0
+# SQLAlchemy's asyncio extension needs it; not pulled in automatically on every platform
+greenlet==3.5.3
+pydantic==2.12.5
+pydantic-settings==2.15.0
+# 700Credit client
+requests==2.34.2
+defusedxml==0.7.1
+# dealer-hub client
+httpx==0.28.1
+# SES summary email
+boto3==1.43.93
+pytest==9.1.1
+pytest-asyncio==1.4.0
+python-dotenv==1.2.3
+# transitive (requests/boto3/httpx) — pinned past PYSEC-2026-4175..4177
+urllib3==2.8.0
