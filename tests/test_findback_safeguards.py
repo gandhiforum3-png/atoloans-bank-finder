@@ -407,3 +407,80 @@ def test_bureau_is_returned_and_saved(client):
 def test_bureau_defaults_to_transunion(client):
     resp = client.post("/findback", json=PAYLOAD, headers={"X-Service-Token": "test-service-token"})
     assert resp.json()["prequal"]["bureau"] == "TU"
+
+
+# --- SR-1: one person per customer account, no score by email ---
+
+def _first_pull_is(monkeypatch, row, *, fail=False):
+    """The account's earliest saved pull is `row` (first_name, last_name), or none."""
+    result = MagicMock(first=MagicMock(return_value=row))
+    conn = MagicMock(execute=AsyncMock(side_effect=RuntimeError("db down") if fail else None, return_value=result))
+    ctx = MagicMock()
+    ctx.__aenter__ = AsyncMock(return_value=conn)
+    ctx.__aexit__ = AsyncMock(return_value=False)
+    eng = _engine_ctx()
+    eng.connect = lambda: ctx
+    monkeypatch.setattr(findback_module, "get_engine", lambda: eng)
+    return conn
+
+
+@pytest.mark.real_account_identity
+def test_account_first_pull_is_allowed(client, monkeypatch):
+    _first_pull_is(monkeypatch, None)
+    assert client.post("/findback", json=PAYLOAD).status_code == 200
+    assert client.credit.calls == 1
+
+
+@pytest.mark.real_account_identity
+def test_account_can_pull_its_own_person_again(client, monkeypatch):
+    _first_pull_is(monkeypatch, ("  JANE ", "doe"))
+    assert client.post("/findback", json=PAYLOAD).status_code == 200
+
+
+@pytest.mark.real_account_identity
+def test_account_cannot_pull_a_different_person(client, monkeypatch):
+    _first_pull_is(monkeypatch, ("Jane", "Doe"))
+    resp = client.post("/findback", json={**PAYLOAD, "first_name": "John", "last_name": "Stranger"})
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "credit checks on this account can only be run for the account holder"
+    assert client.credit.calls == 0 and client.save.await_count == 0
+
+
+@pytest.mark.real_account_identity
+def test_identity_check_is_by_session_account(client, monkeypatch):
+    conn = _first_pull_is(monkeypatch, None)
+    client.post("/findback", json={**PAYLOAD, "email": "someone-else@example.com"})
+    assert conn.execute.call_args.args[1] == {"email": "jane@example.com"}
+
+
+@pytest.mark.real_account_identity
+def test_identity_check_fails_closed(client, monkeypatch):
+    _first_pull_is(monkeypatch, None, fail=True)
+    assert client.post("/findback", json=PAYLOAD).status_code == 503
+    assert client.credit.calls == 0
+
+
+@pytest.mark.real_account_identity
+def test_identity_check_holds_with_limits_skipped(client, monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "skip_pull_limits", True)
+    monkeypatch.setattr(get_settings(), "sevencredit_env", "test")
+    _first_pull_is(monkeypatch, ("Jane", "Doe"))
+    assert client.post("/findback", json={**PAYLOAD, "first_name": "John"}).status_code == 403
+
+
+@pytest.mark.real_account_identity
+@pytest.mark.anonymous_customer
+def test_dealer_pulls_are_not_identity_locked(client, monkeypatch):
+    conn = _first_pull_is(monkeypatch, ("Jane", "Doe"))
+    resp = client.post("/findback", json={**PAYLOAD, "first_name": "John"}, headers=DEALER_HEADERS)
+    assert resp.status_code == 200 and conn.execute.await_count == 0
+
+
+@pytest.mark.parametrize("headers", [{}, DEALER_HEADERS])
+def test_summary_email_never_carries_the_score(client, monkeypatch, headers):
+    sent = []
+    monkeypatch.setattr(findback_module, "send_application_summary_email", lambda **kw: sent.append(kw))
+    client.post("/findback", json=PAYLOAD, headers=headers)
+    assert len(sent) == 1 and "credit_score" not in sent[0]

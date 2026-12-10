@@ -148,6 +148,9 @@ async def _pull(
     background_tasks: BackgroundTasks,
 ) -> dict:
     """Limits, the paid 700Credit pull, bank match and save — under the pull locks."""
+    if customer_email:
+        # Not a daily cap, so SKIP_PULL_LIMITS doesn't lift it
+        await _enforce_account_identity(customer_email, payload)
     if _pull_limits_skipped():
         logger.warning("SKIP_PULL_LIMITS is on — daily credit-pull caps not enforced")
     else:
@@ -341,11 +344,12 @@ async def _pull(
                 exc_info=True,
             )
 
+    # No score, tier or band in the email: the address is a verified inbox (or
+    # whatever a dealer typed), not proof that its owner is the person pulled.
     background_tasks.add_task(
         _send_summary_email_task,
         to_address=payload["email"],
         first_name=payload["first_name"],
-        credit_score=int(credit_score) if credit_score else None,
         best_offer=best_offer,
     )
 
@@ -365,16 +369,13 @@ def _redact_credit_band(offer: dict) -> dict:
     return {k: v for k, v in offer.items() if k not in _CREDIT_BAND_FIELDS}
 
 
-def _send_summary_email_task(
-    *, to_address: str, first_name: str, credit_score: int | None, best_offer: dict | None
-) -> None:
+def _send_summary_email_task(*, to_address: str, first_name: str, best_offer: dict | None) -> None:
     """Runs as a FastAPI background task, after the response is sent — a
     slow or failing email send must never delay or fail /findback itself."""
     try:
         send_application_summary_email(
             to_address=to_address,
             first_name=first_name,
-            credit_score=credit_score,
             best_offer=best_offer,
         )
     except Exception:
@@ -422,6 +423,42 @@ async def _enforce_account_limit(email: str) -> None:
     recent = await _count_recent_pulls("customer_email = :email", {"email": email}, "account")
     if recent >= _MAX_PULLS_PER_ACCOUNT_PER_DAY:
         raise HTTPException(status_code=429, detail="you've reached today's limit of credit checks")
+
+
+def _person_key(first_name: str | None, last_name: str | None) -> tuple[str, str]:
+    """Case- and spacing-insensitive name, so "Jane  Doe" and "jane doe" are one person."""
+    return tuple(" ".join(str(n or "").split()).lower() for n in (first_name, last_name))
+
+
+async def _enforce_account_identity(customer_email: str, payload: dict) -> None:
+    """An account pulls credit for one person only: the one its first pull was
+    for. Without this, one signed-in account could pull any number of strangers
+    (3 a day, every day) just by typing their names and addresses.
+
+    Keyed on the account's saved pulls, not the editable profile, so changing
+    the profile name or closing and reopening the account doesn't reset it.
+    Runs under the account's pull lock, so two first pulls can't race.
+    Fails closed, like the daily caps."""
+    try:
+        async with get_engine().connect() as conn:
+            first = (
+                await conn.execute(
+                    text(
+                        "SELECT first_name, last_name FROM loan_applications "
+                        "WHERE customer_email = :email ORDER BY created_at, id LIMIT 1"
+                    ),
+                    {"email": customer_email},
+                )
+            ).first()
+    except Exception as exc:
+        logger.exception("account identity check failed")
+        raise HTTPException(status_code=503, detail="service temporarily unavailable") from exc
+    if first is not None and _person_key(*first) != _person_key(payload["first_name"], payload["last_name"]):
+        logger.warning("customer pull refused: name differs from the account's earlier pulls")
+        raise HTTPException(
+            status_code=403,
+            detail="credit checks on this account can only be run for the account holder",
+        )
 
 
 async def _enforce_dealer_limit(dealer_id: str) -> None:

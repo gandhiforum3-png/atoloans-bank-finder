@@ -1,8 +1,13 @@
 """
 Builds and sends the loan-application summary email to the applicant after
-a successful /findback submission — soft-pull credit score, matched bank,
-and its available rate for each loan term.
+a successful /findback submission — the matched bank and its available rate
+for each loan term.
+
+Never the credit score, tier or band: the recipient is a verified inbox (or an
+address a dealer typed), which doesn't prove they are the person whose credit
+was pulled. Every value is HTML-escaped — names and addresses are typed input.
 """
+import html
 import logging
 
 from app.core.config import get_settings
@@ -15,7 +20,6 @@ def send_application_summary_email(
     *,
     to_address: str,
     first_name: str,
-    credit_score: int | None,
     best_offer: dict | None,
 ) -> None:
     """
@@ -24,7 +28,7 @@ def send_application_summary_email(
     background task can catch/log without failing the original request.
     """
     settings = get_settings()
-    text_body, html_body = _render(first_name, credit_score, best_offer)
+    text_body, html_body = _render(first_name, best_offer)
 
     send_email(
         region=settings.aws_region,
@@ -37,8 +41,9 @@ def send_application_summary_email(
     logger.info("Sent application summary email to %s", to_address)
 
 
-def _render(first_name: str, credit_score: int | None, best_offer: dict | None) -> tuple[str, str]:
-    score_line = str(credit_score) if credit_score else "Unavailable"
+def _render(first_name: str, best_offer: dict | None) -> tuple[str, str]:
+    e = lambda v: html.escape(str(v if v is not None else ""))  # noqa: E731
+    name = e(first_name)
 
     if best_offer:
         rows = best_offer.get("term_options") or [{
@@ -49,8 +54,8 @@ def _render(first_name: str, credit_score: int | None, best_offer: dict | None) 
             f"  {r['term_in_months']} months: {r['interest_rate']}" for r in rows
         )
         html_rows = "\n".join(
-            f"<tr><td style=\"padding:4px 12px;border:1px solid #ddd;\">{r['term_in_months']} months</td>"
-            f"<td style=\"padding:4px 12px;border:1px solid #ddd;\">{r['interest_rate']}</td></tr>"
+            f"<tr><td style=\"padding:4px 12px;border:1px solid #ddd;\">{e(r['term_in_months'])} months</td>"
+            f"<td style=\"padding:4px 12px;border:1px solid #ddd;\">{e(r['interest_rate'])}</td></tr>"
             for r in rows
         )
         bank_name = best_offer.get("bank_name", "N/A")
@@ -59,8 +64,6 @@ def _render(first_name: str, credit_score: int | None, best_offer: dict | None) 
         text_body = f"""Hi {first_name},
 
 Thanks for submitting your ATOLoan application. Here is a summary of your pre-qualification results.
-
-Estimated Credit Score: {score_line}
 
 Matched Lender: {bank_name}
 Program: {program_name}
@@ -73,11 +76,10 @@ These are estimated rates based on the information you provided and are not a fi
 — The ATOLoan Team
 """
         html_body = f"""<html><body style="font-family:Arial,sans-serif;color:#333;">
-<p>Hi {first_name},</p>
+<p>Hi {name},</p>
 <p>Thanks for submitting your ATOLoan application. Here is a summary of your pre-qualification results.</p>
-<p><strong>Estimated Credit Score:</strong> {score_line}</p>
-<p><strong>Matched Lender:</strong> {bank_name}<br/>
-<strong>Program:</strong> {program_name}</p>
+<p><strong>Matched Lender:</strong> {e(bank_name)}<br/>
+<strong>Program:</strong> {e(program_name)}</p>
 <p><strong>Available Rates by Term:</strong></p>
 <table style="border-collapse:collapse;">
 <tr><th style="padding:4px 12px;border:1px solid #ddd;text-align:left;">Term</th><th style="padding:4px 12px;border:1px solid #ddd;text-align:left;">Rate</th></tr>
@@ -92,16 +94,13 @@ These are estimated rates based on the information you provided and are not a fi
 
 Thanks for submitting your ATOLoan application.
 
-Estimated Credit Score: {score_line}
-
 We weren't able to automatically match you to a lender based on the information provided — a member of our team will follow up with you directly.
 
 — The ATOLoan Team
 """
         html_body = f"""<html><body style="font-family:Arial,sans-serif;color:#333;">
-<p>Hi {first_name},</p>
+<p>Hi {name},</p>
 <p>Thanks for submitting your ATOLoan application.</p>
-<p><strong>Estimated Credit Score:</strong> {score_line}</p>
 <p>We weren't able to automatically match you to a lender based on the information provided — a member of our team will follow up with you directly.</p>
 <p>— The ATOLoan Team</p>
 </body></html>

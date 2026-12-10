@@ -4,8 +4,8 @@ app/integrations/ses_email.py).
 
 Covers:
   1. send_email() — SES client called with sender/recipient/subject, raises on ClientError
-  2. send_application_summary_email() — with a matched bank/term_options, includes credit
-     score, bank name, and every term's rate in both bodies
+  2. send_application_summary_email() — with a matched bank/term_options, includes the
+     bank name and every term's rate in both bodies, never a credit score
   3. send_application_summary_email() — with no matched bank, falls back to a simpler email
   4. send_application_summary_email() — propagates SES failures (caller decides how to handle)
 """
@@ -83,7 +83,7 @@ class TestSendEmail:
 # ---------------------------------------------------------------------------
 
 class TestSendApplicationSummaryEmail:
-    def test_includes_credit_score_bank_and_all_term_rates(self, monkeypatch) -> None:
+    def test_includes_bank_and_all_term_rates_but_no_score(self, monkeypatch) -> None:
         _mock_settings(monkeypatch)
         client = _mock_ses_client(monkeypatch)
 
@@ -99,7 +99,6 @@ class TestSendApplicationSummaryEmail:
         send_application_summary_email(
             to_address="applicant@example.com",
             first_name="Jane",
-            credit_score=712,
             best_offer=best_offer,
         )
 
@@ -107,7 +106,7 @@ class TestSendApplicationSummaryEmail:
         html = kwargs["Message"]["Body"]["Html"]["Data"]
         text = kwargs["Message"]["Body"]["Text"]["Data"]
         for body in (html, text):
-            assert "712" in body
+            assert "credit score" not in body.lower()
             assert "Example Credit Union" in body
             assert "36 months" in body and "5.25%" in body
             assert "60 months" in body and "5.75%" in body
@@ -119,14 +118,27 @@ class TestSendApplicationSummaryEmail:
         send_application_summary_email(
             to_address="applicant@example.com",
             first_name="Jane",
-            credit_score=650,
             best_offer=None,
         )
 
         kwargs = client.send_email.call_args.kwargs
         text = kwargs["Message"]["Body"]["Text"]["Data"]
-        assert "650" in text
+        assert "credit score" not in text.lower()
         assert "follow up" in text
+
+    def test_typed_values_are_html_escaped(self, monkeypatch) -> None:
+        _mock_settings(monkeypatch)
+        client = _mock_ses_client(monkeypatch)
+
+        send_application_summary_email(
+            to_address="applicant@example.com",
+            first_name='<a href="https://evil.example">Click</a>',
+            best_offer={"bank_name": "<b>CU</b>", "program_name": "P", "term_in_months": 60, "interest_rate": "5%"},
+        )
+
+        html = client.send_email.call_args.kwargs["Message"]["Body"]["Html"]["Data"]
+        assert "<a href" not in html and "<b>CU" not in html
+        assert "&lt;a href=&quot;https://evil.example&quot;&gt;" in html and "&lt;b&gt;CU&lt;/b&gt;" in html
 
     def test_propagates_ses_failure(self, monkeypatch) -> None:
         """Best-effort handling is the caller's job (e.g. findback's background
@@ -143,8 +155,7 @@ class TestSendApplicationSummaryEmail:
             send_application_summary_email(
                 to_address="applicant@example.com",
                 first_name="Jane",
-                credit_score=650,
-                best_offer=None,
+                    best_offer=None,
             )
             assert False, "expected ClientError to propagate"
         except ClientError:
