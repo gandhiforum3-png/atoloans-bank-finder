@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 # Re-exported for test monkeypatching compatibility
 from app.integrations.seven_hundred import SevenHundredCreditClient  # noqa: F401
+from app.api.credit_report import router as credit_report_router
 from app.api.findback import router as findback_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
@@ -50,10 +51,11 @@ async def customer_session_guards(request: Request, call_next):
     if request.method in _UNSAFE_METHODS and origin is not None and origin not in settings.cors_origins_list:
         return JSONResponse({"detail": "cross-origin request blocked"}, status_code=403)
     response = await call_next(request)
-    if request.url.path == "/findback":
+    if request.url.path == "/findback" or request.url.path.startswith("/applications/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
 app.include_router(health_router)
 app.include_router(findback_router)
+app.include_router(credit_report_router)

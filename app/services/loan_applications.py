@@ -141,6 +141,7 @@ async def save_findback_result(
             prequal_tier=prequal.get("tier"),
             prequal_score_range=prequal.get("score_range"),
             prequal_transid=prequal.get("transid"),
+            prequal_bureau=prequal.get("bureau"),
             prequal_raw=prequal_raw,
             bank_id=best_bank.get("bank_id") if best_bank else None,
             bank_name=best_bank.get("bank_name") if best_bank else None,

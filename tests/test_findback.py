@@ -83,7 +83,7 @@ def test_findback_success(monkeypatch) -> None:
     body = resp.json()
     assert body["prequal"]["result_code"] == "0"
     # The consumer's raw credit report / token never leave the server
-    assert set(body["prequal"]) == {"result_code", "result_description", "score", "tier", "score_range"}
+    assert set(body["prequal"]) == {"result_code", "result_description", "score", "tier", "score_range", "bureau"}
 
 
 def test_findback_missing_credentials(monkeypatch) -> None:

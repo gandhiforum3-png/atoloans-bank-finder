@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import logging
 import os
 import re
@@ -103,6 +104,28 @@ class SevenHundredCreditClient:
                 "700Credit prequalify request failed: status=%s account_set=%s password_set=%s",
                 resp.status_code, bool(self.account), bool(self.password),
             )
+        resp.raise_for_status()
+        return self._parse_prequal_response(resp.text)
+
+    def retrieve_report(self, transid: str) -> PrequalResult:
+        """A previously pulled report by its Transid (addendum section XI) — returns
+        the original response, including a fresh iFrame URL, without a new bureau
+        inquiry. REF is the Transid followed by "-" and the account that pulled it."""
+        if not transid:
+            raise ValueError("transid is required.")
+        data = {
+            "ACCOUNT": self.account,
+            "PASSWD": self.password,
+            "PASS": "109",
+            "PROCESS": "PCCREDIT",
+            "REF": f"{transid}-{self.account}",
+        }
+        headers = {}
+        if self.client_id and self.client_secret:
+            headers["Authorization"] = f"Bearer {self._get_access_token()}"
+        resp = requests.post(self.request_url, data=data, headers=headers, timeout=self.timeout)
+        if not resp.ok:
+            logger.error("700Credit report retrieval failed: status=%s", resp.status_code)
         resp.raise_for_status()
         return self._parse_prequal_response(resp.text)
 
@@ -225,6 +248,7 @@ class SevenHundredCreditClient:
                 start = marker_idx + len('SRC="')
                 end = text.find('"', start)
                 if end != -1:
-                    result.iframe_url = text[start:end]
+                    # The SRC is HTML-escaped inside the CDATA ("&AMP;USER=")
+                    result.iframe_url = html.unescape(text[start:end])
 
         return result

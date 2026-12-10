@@ -99,10 +99,11 @@ def test_dealer_pull_matches_lender_returns_terms_and_saves(lender, monkeypatch)
     assert lender in [b["bank_id"] for b in body["matched_banks"]]
 
     row = _sql(
-        "SELECT bank_id, bank_name, interest_rate, credit_score, down_payment, dti_band, applied_for "
+        "SELECT bank_id, bank_name, interest_rate, credit_score, down_payment, dti_band, applied_for, prequal_bureau "
         "FROM loan_applications WHERE id = :i", i=body["application_id"],
     )[0]
     assert (row["bank_id"], row["bank_name"], row["interest_rate"]) == (lender, BANK, "1.25%")
     assert row["credit_score"] == 750 and float(row["down_payment"]) == 5000.0
     assert row["dti_band"] == "healthy"  # 500 / 6000 = 8%
     assert row["applied_for"]["loan_amount"] == 25000.0
+    assert row["prequal_bureau"] == "TU"  # the default when none is chosen

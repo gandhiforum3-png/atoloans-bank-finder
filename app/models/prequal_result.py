@@ -14,6 +14,7 @@ class PrequalResult:
     token: Optional[str] = None
     transid: Optional[str] = None
     monthly_debt: Optional[float] = None
+    bureau: Optional[str] = None  # TU / XPN / EFX — what was asked of 700Credit
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -26,4 +27,5 @@ class PrequalResult:
             "score": self.score,
             "tier": self.tier,
             "score_range": self.score_range,
+            "bureau": self.bureau,
         }

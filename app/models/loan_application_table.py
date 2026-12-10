@@ -46,6 +46,7 @@ loan_applications_table = Table(
     Column("prequal_tier", String(100)),
     Column("prequal_score_range", String(100)),
     Column("prequal_transid", String(100)),
+    Column("prequal_bureau", String(8)),
     Column("prequal_raw", JSONB),
     # Best bank offer
     Column("bank_id", Integer),

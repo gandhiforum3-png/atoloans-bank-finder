@@ -370,3 +370,40 @@ def test_engine_hides_sql_parameters_from_errors(monkeypatch):
     monkeypatch.setattr(db, "_engine", None)
     assert db.get_engine().sync_engine.hide_parameters is True
     monkeypatch.setattr(db, "_engine", None)
+
+
+@pytest.mark.parametrize("bureau", ["TU", "XPN", "EFX"])
+def test_dealer_hub_bureau_choice_reaches_700credit(client, monkeypatch, bureau):
+    """dealer-hub sends the nested contactInfo shape with a top-level bureau."""
+    sent = {}
+
+    def send_prequalify(self, **kwargs):
+        sent.update(kwargs)
+        return PrequalResult(raw_xml="<x/>", result_code="0", score=700)
+
+    monkeypatch.setattr(client.credit, "send_prequalify", send_prequalify)
+    body = {
+        "contactInfo": {"firstName": "Jane", "lastName": "Doe", "email": "jane@example.com",
+                        "address": "1 Main St", "city": "SF", "state": "CA", "zip": "94102"},
+        "bureau": bureau, "consent": True, "dealer_id": "DLR-000001",
+    }
+    resp = client.post("/findback", json=body, headers={"X-Service-Token": "test-service-token"})
+    assert resp.status_code == 200
+    assert sent["bureau"] == bureau
+
+
+def test_unknown_bureau_is_refused_before_any_pull(client):
+    resp = client.post("/findback", json={**PAYLOAD, "bureau": "ABC"}, headers={"X-Service-Token": "test-service-token"})
+    assert resp.status_code == 400
+    assert client.credit.calls == 0
+
+
+def test_bureau_is_returned_and_saved(client):
+    resp = client.post("/findback", json={**PAYLOAD, "bureau": "EFX"}, headers={"X-Service-Token": "test-service-token"})
+    assert resp.json()["prequal"]["bureau"] == "EFX"
+    assert client.save.call_args.kwargs["prequal"]["bureau"] == "EFX"
+
+
+def test_bureau_defaults_to_transunion(client):
+    resp = client.post("/findback", json=PAYLOAD, headers={"X-Service-Token": "test-service-token"})
+    assert resp.json()["prequal"]["bureau"] == "TU"

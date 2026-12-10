@@ -18,7 +18,7 @@ dealer-hub-backend (X-Service-Token) ┴─► POST /findback
 
 | Caller | Auth | Gets |
 |---|---|---|
-| dealer-hub-backend `/soft-pull` | `X-Service-Token` (shared `SERVICE_TOKEN`), `dealer_id` in the body | credit summary (`prequal`), all offers with tiers |
+| dealer-hub-backend `/soft-pull` | `X-Service-Token` (shared `SERVICE_TOKEN`), `dealer_id` in the body | credit summary (`prequal`), all offers with tiers, `credit_report` (signed 700Credit report link) |
 | customer browser (atoloan-ui) | `atoloan_customer_session` cookie | offers without score or tier |
 
 Customers sign in on **atoloan-backend** (`/auth/request-code`, `/auth/verify-code`), which
@@ -31,6 +31,15 @@ issues the cookie. This service only checks it against the shared `customer_sess
 - **Locally:** cookies ignore the port, so `http://localhost:8003/findback` receives the
   cookie set by `http://localhost:8001`.
 
+### Credit report iFrame
+
+700Credit returns its dealer-facing report as an iFrame URL that only opens once signed
+(`/.auth/token` + `/.auth/sign`, needs `SEVENCREDIT_CLIENT_ID`/`_SECRET`), and a signed link
+lasts at most 30 minutes (we ask for 10). Neither URL is stored: `/findback` hands dealer-hub
+a signed link with the result, and later `/applications/{id}/credit-report` fetches the report
+again by its stored Transid (`PASS=109`, `REF={transid}-{account}`, no new bureau inquiry)
+and signs a fresh one. Customers never get it — it shows the full file, score and tier.
+
 Browser `POST`s from an `Origin` not in `CORS_ORIGINS` get 403 (CSRF guard); server-to-server
 calls send no `Origin` and are unaffected. Responses are `Cache-Control: no-store`.
 
@@ -39,6 +48,7 @@ calls send no `Origin` and are unaffected. Responses are `Cache-Control: no-stor
 | Method | Path | Notes |
 |---|---|---|
 | `POST` | `/findback` | see above; 400 bad input / no consent, 401 not signed in, 429 caps or a pull already running, 502 700Credit failure, 503 limit check unavailable |
+| `GET` | `/applications/{id}/credit-report?dealer_id=` | dealer-hub only (`X-Service-Token`); `{url, expires_at}`, a fresh signed link to 700Credit's report iFrame. 404 unless that dealer ran the pull |
 | `GET` | `/health` | no auth |
 | `GET` | `/health/db` | no auth; 503 if Postgres is unreachable |
 

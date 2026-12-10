@@ -20,6 +20,7 @@ from app.integrations.seven_hundred import SevenHundredCreditClient
 from app.services.application_email import send_application_summary_email
 from app.services.applied_for import build_applied_for, dti_band
 from app.services.bank_finder import find_matching_banks, get_term_options_for_offer
+from app.services.credit_report import sign_report_link
 from app.services.loan_applications import save_findback_result
 
 logger = logging.getLogger(__name__)
@@ -185,12 +186,22 @@ async def _pull(
     except Exception as exc:
         logger.exception("findback request failed")
         raise HTTPException(status_code=502, detail="findback request failed") from exc
+    result.bureau = bureau
 
     # Only the summary goes back, and only to dealer-hub (the dealer certified
     # consent in an authenticated session). A signed-in customer only gets the
     # offer — returning the score would let an account holder look up a
-    # stranger's credit with just a name + address. raw_xml, token and iframe URL never leave the server.
+    # stranger's credit with just a name + address. raw_xml and token never leave the server,
+    # and the report iFrame only goes to dealer-hub, as a short-lived signed link.
     response: dict = {"prequal": result.public_dict()} if service_caller else {}
+    if service_caller and result.iframe_url:
+        try:
+            response["credit_report"] = await asyncio.to_thread(
+                sign_report_link, client, result.iframe_url, dealer_id
+            )
+        except Exception:
+            # Best-effort: dealer-hub can still get one via GET /applications/{id}/credit-report
+            logger.warning("Signing the 700Credit report link failed", exc_info=True)
     logger.info("findback 700Credit response received")
 
     # --- Bank Finder (best-effort, does not fail the request if unavailable) ---
