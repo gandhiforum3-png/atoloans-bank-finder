@@ -40,6 +40,17 @@ a signed link with the result, and later `/applications/{id}/credit-report` fetc
 again by its stored Transid (`PASS=109`, `REF={transid}-{account}`, no new bureau inquiry)
 and signs a fresh one. Customers never get it — it shows the full file, score and tier.
 
+### Customer pulls: one person per account
+
+A verified email proves who owns an inbox, not whose name was typed. So a customer
+account can only pull the person its **first** pull was for (first and last name,
+ignoring case and spacing); any other name gets 403 before 700Credit is called. The
+check reads the account's saved pulls, not the editable profile, so editing the
+profile or closing and reopening the account doesn't reset it. The summary email
+never carries the score, tier or band (for dealer pulls either), and customers never
+see them in the response or on their account page. Proper identity verification
+(SSN last 4 / date of birth against the bureau file) is still to come.
+
 Browser `POST`s from an `Origin` not in `CORS_ORIGINS` get 403 (CSRF guard); server-to-server
 calls send no `Origin` and are unaffected. Responses are `Cache-Control: no-store`.
 
@@ -47,7 +58,7 @@ calls send no `Origin` and are unaffected. Responses are `Cache-Control: no-stor
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/findback` | see above; 400 bad input / no consent, 401 not signed in, 429 caps or a pull already running, 502 700Credit failure, 503 limit check unavailable |
+| `POST` | `/findback` | see above; 400 bad input / no consent, 401 not signed in, 403 customer pull for a different person than the account's first pull, 429 caps or a pull already running, 502 700Credit failure, 503 limit check unavailable |
 | `GET` | `/applications/{id}/credit-report?dealer_id=` | dealer-hub only (`X-Service-Token`); `{url, expires_at}`, a fresh signed link to 700Credit's report iFrame. 404 unless that dealer ran the pull |
 | `GET` | `/health` | no auth |
 | `GET` | `/health/db` | no auth; 503 if Postgres is unreachable |

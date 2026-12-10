@@ -38,6 +38,19 @@ def _no_applicant_limit_db(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_account_identity_db(request, monkeypatch):
+    """Unit tests have no Postgres: the one-person-per-account check is a no-op
+    unless a test opts in with @pytest.mark.real_account_identity."""
+    if request.node.get_closest_marker("real_account_identity"):
+        return
+
+    async def _noop(_email, _payload):
+        return None
+
+    monkeypatch.setattr("app.api.findback._enforce_account_identity", _noop)
+
+
+@pytest.fixture(autouse=True)
 def _placeholder_700credit_credentials(monkeypatch):
     """Let mocked /findback tests reach their fake 700Credit client.
 
