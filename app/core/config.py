@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     sevencredit_password: str = ""
     sevencredit_client_id: str = ""
     sevencredit_client_secret: str = ""
+    # Local testing only: skip the daily per-applicant/account/dealer pull caps.
+    # Ignored unless SEVENCREDIT_ENV=test. Never set this in a deployed environment.
+    skip_pull_limits: bool = False
 
     # AWS SES (applicant summary email)
     aws_region: str = "us-east-2"

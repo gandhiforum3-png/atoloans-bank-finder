@@ -147,11 +147,14 @@ async def _pull(
     background_tasks: BackgroundTasks,
 ) -> dict:
     """Limits, the paid 700Credit pull, bank match and save — under the pull locks."""
-    await _enforce_applicant_limit(payload)
-    if customer_email:
-        await _enforce_account_limit(customer_email)
-    if dealer_id:
-        await _enforce_dealer_limit(dealer_id)
+    if _pull_limits_skipped():
+        logger.warning("SKIP_PULL_LIMITS is on — daily credit-pull caps not enforced")
+    else:
+        await _enforce_applicant_limit(payload)
+        if customer_email:
+            await _enforce_account_limit(customer_email)
+        if dealer_id:
+            await _enforce_dealer_limit(dealer_id)
 
     try:
         s = get_settings()
@@ -367,6 +370,13 @@ def _send_summary_email_task(
         # No address in the log line: these records are the FCRA audit trail
         # and must stay free of applicant PII (see test_lost_save_is_logged).
         logger.exception("Failed to send application summary email")
+
+
+def _pull_limits_skipped() -> bool:
+    """Local testing only: SKIP_PULL_LIMITS is honoured only against 700Credit's
+    test environment, so it can never lift the caps on real (paid) pulls."""
+    s = get_settings()
+    return s.skip_pull_limits and s.sevencredit_env == "test"
 
 
 async def _count_recent_pulls(where: str, params: dict, what: str) -> int:

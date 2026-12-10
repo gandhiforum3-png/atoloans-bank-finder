@@ -18,6 +18,8 @@ def _service_token(monkeypatch):
     from app.core.config import get_settings
 
     monkeypatch.setattr(get_settings(), "service_token", TEST_SERVICE_TOKEN)
+    # A developer's local .env may set SKIP_PULL_LIMITS; the limit tests need the caps on.
+    monkeypatch.setattr(get_settings(), "skip_pull_limits", False)
 
 
 @pytest.fixture(autouse=True)
