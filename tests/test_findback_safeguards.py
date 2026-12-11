@@ -411,10 +411,11 @@ def test_bureau_defaults_to_transunion(client):
 
 # --- SR-1: one person per customer account, no score by email ---
 
-def _first_pull_is(monkeypatch, row, *, fail=False):
-    """The account's earliest saved pull is `row` (first_name, last_name), or none."""
-    result = MagicMock(first=MagicMock(return_value=row))
-    conn = MagicMock(execute=AsyncMock(side_effect=RuntimeError("db down") if fail else None, return_value=result))
+def _first_pull_is(monkeypatch, row, *, fail=False, last=("1 Main St", "94102")):
+    """The account's earliest saved pull is `row` (first_name, last_name), or none;
+    its latest pull was from `last` (address, zipcode)."""
+    results = [MagicMock(first=MagicMock(return_value=row)), MagicMock(first=MagicMock(return_value=last))]
+    conn = MagicMock(execute=AsyncMock(side_effect=RuntimeError("db down") if fail else results))
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=conn)
     ctx.__aexit__ = AsyncMock(return_value=False)
@@ -484,3 +485,21 @@ def test_summary_email_never_carries_the_score(client, monkeypatch, headers):
     monkeypatch.setattr(findback_module, "send_application_summary_email", lambda **kw: sent.append(kw))
     client.post("/findback", json=PAYLOAD, headers=headers)
     assert len(sent) == 1 and "credit_score" not in sent[0]
+
+
+@pytest.mark.real_account_identity
+@pytest.mark.parametrize("earlier,locks", [(None, True), (("Jane", "Doe"), False)])
+def test_only_the_first_pull_sets_the_profile_name(client, monkeypatch, earlier, locks):
+    _first_pull_is(monkeypatch, earlier)
+    client.post("/findback", json=PAYLOAD)
+    assert client.save.call_args.kwargs["lock_profile_name"] is locks
+
+
+@pytest.mark.real_account_identity
+@pytest.mark.parametrize("last,logged", [(("1  main st", "94102"), False), (("9 Old Rd", "94607"), True)])
+def test_pull_from_a_new_address_is_allowed_and_logged(client, monkeypatch, caplog, last, logged):
+    _first_pull_is(monkeypatch, ("Jane", "Doe"), last=last)
+    with caplog.at_level("INFO", logger="app.api.findback"):
+        assert client.post("/findback", json=PAYLOAD).status_code == 200
+    assert ("different address than the account's last pull" in caplog.text) is logged
+    assert "1 Main St" not in caplog.text and "jane@example.com" not in caplog.text

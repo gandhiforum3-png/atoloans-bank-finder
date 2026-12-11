@@ -63,6 +63,9 @@ async def save_findback_result(
     consent_at: Optional[datetime] = None,
     client_ip: Optional[str] = None,
     customer_email: Optional[str] = None,
+    # the account's first signed-in pull: its name becomes the profile's name,
+    # matching the lock on all its later pulls (app/api/findback.py)
+    lock_profile_name: bool = False,
     # every matched bank's own offer (from find_matching_banks), or None
     matched_banks: Optional[list] = None,
     # the applicant's own answers and a coarse DTI band (app/services/applied_for.py)
@@ -81,12 +84,14 @@ async def save_findback_result(
     # Unverified (dealer/service) pulls never rewrite an existing record. A pull
     # from the customer's own verified session fills profile fields that are
     # still empty — so their next application is pre-filled — and never
-    # overwrites what they've already set. Each application keeps its own snapshot.
+    # overwrites what they've already set, except the name on the account's
+    # first pull: that name is the one all its later pulls are locked to.
+    # Each application keeps its own snapshot.
     on_conflict = (
         """DO UPDATE SET
                 user_id      = EXCLUDED.user_id,
-                first_name   = CASE WHEN users.first_name = '' THEN EXCLUDED.first_name ELSE users.first_name END,
-                last_name    = CASE WHEN users.last_name = '' THEN EXCLUDED.last_name ELSE users.last_name END,
+                first_name   = CASE WHEN users.first_name = '' OR :lock_name THEN EXCLUDED.first_name ELSE users.first_name END,
+                last_name    = CASE WHEN users.last_name = '' OR :lock_name THEN EXCLUDED.last_name ELSE users.last_name END,
                 address      = COALESCE(users.address, EXCLUDED.address),
                 city         = COALESCE(users.city, EXCLUDED.city),
                 state        = COALESCE(users.state, EXCLUDED.state),
@@ -112,6 +117,7 @@ async def save_findback_result(
             "state": state,
             "zipcode": zipcode,
             "phone_number": phone_number,
+            "lock_name": lock_profile_name,
         },
     )
     logger.info("Recorded user: %s (user_id=%d)", email, user_id)

@@ -43,11 +43,12 @@ def email():
     _run(cleanup)
 
 
-def _pull(email, first_name, address, customer_email):
+def _pull(email, first_name, address, customer_email, lock_profile_name=False):
     return lambda conn: save_findback_result(
         conn, email=email, first_name=first_name, last_name="Doe", address=address, city="San Francisco",
         state="CA", zipcode="94102", phone_number="4155550100", down_payment=None, credit_score=None,
         prequal={"result_code": "0"}, best_bank=None, customer_email=customer_email,
+        lock_profile_name=lock_profile_name,
     )
 
 
@@ -90,3 +91,12 @@ def test_dealer_entered_email_is_normalised(email):
         return users, apps
 
     assert _run(stored) == (1, 1)
+
+
+def test_first_pull_sets_the_profile_name_it_locks_to(email):
+    """The account's first pull fixes the name its later pulls must match, so the
+    profile takes that name even if the customer had typed another one before."""
+    _run(lambda c: create_session(c, email))
+    _run(lambda c: c.execute(text("UPDATE users SET first_name = 'Edited', last_name = 'Earlier' WHERE email = :e"), {"e": email}))
+    _run(_pull(email, "Jane", "1 Main St", customer_email=email, lock_profile_name=True))
+    assert _profile(email)[:3] == ("Jane", "Doe", "1 Main St")
