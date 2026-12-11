@@ -13,7 +13,8 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.customer_session import optional_customer
 from app.core.security import client_ip as _client_ip
-from app.core.security import is_service_caller
+from app.core.security import log_service_call
+from app.core.security import service_caller as calling_service
 from app.db import get_engine
 from app.integrations.dealer_hub import get_dealer_bank_ids
 from app.integrations.seven_hundred import SevenHundredCreditClient
@@ -75,7 +76,10 @@ async def _findback(
     The bank finder step is best-effort: if parameters are missing or the DB
     is unavailable the endpoint still returns the 700Credit result.
     """
-    service_caller = is_service_caller(request.headers.get("x-service-token", ""))
+    caller = calling_service(request.headers.get("x-service-token", ""))
+    service_caller = caller is not None
+    if caller:
+        log_service_call(caller, request)
     if not service_caller and customer is None:
         raise HTTPException(status_code=401, detail="sign in required")
     customer_email = None if service_caller else customer["email"]

@@ -18,7 +18,7 @@ dealer-hub-backend (X-Service-Token) ┴─► POST /findback
 
 | Caller | Auth | Gets |
 |---|---|---|
-| dealer-hub-backend `/soft-pull` | `X-Service-Token` (shared `SERVICE_TOKEN`), `dealer_id` in the body | credit summary (`prequal`), all offers with tiers, `credit_report` (signed 700Credit report link) |
+| dealer-hub-backend `/soft-pull` | `X-Service-Token` (dealer-hub's own token, `TOKEN_FROM_DEALER_HUB`), `dealer_id` in the body | credit summary (`prequal`), all offers with tiers, `credit_report` (signed 700Credit report link) |
 | customer browser (atoloan-ui) | `atoloan_customer_session` cookie | offers without score or tier |
 
 Customers sign in on **atoloan-backend** (`/auth/request-code`, `/auth/verify-code`), which
@@ -74,7 +74,7 @@ and keep `app/models/*_table.py` in step with its copies.
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env        # PG*, SEVENCREDIT_*, SERVICE_TOKEN, ...
+cp .env.example .env        # PG*, SEVENCREDIT_*, TOKEN_* (or SERVICE_TOKEN), ...
 .venv/bin/uvicorn app.main:app --reload --port 8003
 ```
 
@@ -98,7 +98,9 @@ named rows and delete them afterwards.
 | `PGHOST` / `PGPORT` / `PGUSER` / `PGPASSWORD` / `PGDATABASE` | localhost / 5432 / OS user / — / atoloan | shared atoloan database |
 | `DATABASE_URL` | — | overrides the `PG*` variables |
 | `SEVENCREDIT_ENV` / `_ACCOUNT` / `_PASSWORD` / `_CLIENT_ID` / `_CLIENT_SECRET` | test / — | 700Credit |
-| `SERVICE_TOKEN` | — | dealer-hub's `X-Service-Token`, also sent to dealer-hub for bank networks |
+| `TOKEN_FROM_DEALER_HUB` | — | dealer-hub's own `X-Service-Token` here (each call logs `service call from dealer-hub`) |
+| `TOKEN_TO_DEALER_HUB` | — | sent to dealer-hub for bank networks |
+| `SERVICE_TOKEN` / `ACCEPT_SHARED_SERVICE_TOKEN` | — / true | old shared token: used where a pair's token is unset, accepted with a warning until switched off |
 | `DEALER_HUB_BASE_URL` | http://localhost:8000 | dealer bank networks |
 | `CORS_ORIGINS` | http://localhost:5173,http://localhost:5174 | browser origins allowed with the cookie |
 | `AWS_REGION` / `SES_SENDER_EMAIL` | us-east-2 / no-reply@atoloan.com | summary email |

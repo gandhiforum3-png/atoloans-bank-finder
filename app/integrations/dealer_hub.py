@@ -21,7 +21,7 @@ async def get_dealer_bank_ids(dealer_id: str) -> list[int]:
     url = f"{settings.dealer_hub_base_url.rstrip('/')}/internal/dealers/{quote(dealer_id, safe='')}/bank-ids"
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(url, headers={"X-Service-Token": settings.service_token})
+            response = await client.get(url, headers={"X-Service-Token": settings.token_for_dealer_hub})
             response.raise_for_status()
         return [int(i) for i in response.json()["bank_ids"]]
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:

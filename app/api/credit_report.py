@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import text
 
 from app.core.config import get_settings
-from app.core.security import is_service_caller
+from app.core.security import log_service_call, service_caller
 from app.db import get_engine
 from app.integrations.seven_hundred import SevenHundredCreditClient
 from app.services.credit_report import sign_report_link
@@ -34,8 +34,10 @@ async def credit_report_link(
     request: Request,
     dealer_id: str = Query(..., min_length=1, max_length=20),
 ) -> dict:
-    if not is_service_caller(request.headers.get("x-service-token", "")):
+    caller = service_caller(request.headers.get("x-service-token", ""))
+    if caller is None:
         raise HTTPException(status_code=401, detail="service token required")
+    log_service_call(caller, request)
 
     try:
         async with get_engine().connect() as conn:
