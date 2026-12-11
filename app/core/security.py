@@ -1,6 +1,6 @@
 """
 Who is calling: dealer-hub-backend (X-Service-Token) or a signed-in customer
-(session cookie, see customer_session.py).
+(access token, see customer_session.py).
 
 Service-to-service auth: each calling service has its own token
 (TOKEN_FROM_<CALLER>, the same value as that caller's TOKEN_TO_<THIS SERVICE>;
