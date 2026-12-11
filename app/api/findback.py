@@ -148,9 +148,10 @@ async def _pull(
     background_tasks: BackgroundTasks,
 ) -> dict:
     """Limits, the paid 700Credit pull, bank match and save — under the pull locks."""
+    first_customer_pull = False
     if customer_email:
         # Not a daily cap, so SKIP_PULL_LIMITS doesn't lift it
-        await _enforce_account_identity(customer_email, payload)
+        first_customer_pull = bool(await _enforce_account_identity(customer_email, payload))
     if _pull_limits_skipped():
         logger.warning("SKIP_PULL_LIMITS is on — daily credit-pull caps not enforced")
     else:
@@ -315,6 +316,7 @@ async def _pull(
                     prequal=result.to_dict(),
                     best_bank=best_offer,
                     customer_email=customer_email,
+                    lock_profile_name=first_customer_pull,
                     dealer_id=dealer_id,
                     consent_at=consent_at,
                     client_ip=client_ip,
@@ -430,7 +432,7 @@ def _person_key(first_name: str | None, last_name: str | None) -> tuple[str, str
     return tuple(" ".join(str(n or "").split()).lower() for n in (first_name, last_name))
 
 
-async def _enforce_account_identity(customer_email: str, payload: dict) -> None:
+async def _enforce_account_identity(customer_email: str, payload: dict) -> bool:
     """An account pulls credit for one person only: the one its first pull was
     for. Without this, one signed-in account could pull any number of strangers
     (3 a day, every day) just by typing their names and addresses.
@@ -438,7 +440,11 @@ async def _enforce_account_identity(customer_email: str, payload: dict) -> None:
     Keyed on the account's saved pulls, not the editable profile, so changing
     the profile name or closing and reopening the account doesn't reset it.
     Runs under the account's pull lock, so two first pulls can't race.
-    Fails closed, like the daily caps."""
+    Fails closed, like the daily caps.
+
+    True when this is the account's first pull (the one that sets the lock).
+    A pull from a different address than the account's last one is allowed
+    (people move) but logged."""
     try:
         async with get_engine().connect() as conn:
             first = (
@@ -450,15 +456,36 @@ async def _enforce_account_identity(customer_email: str, payload: dict) -> None:
                     {"email": customer_email},
                 )
             ).first()
+            last = None
+            if first is not None:
+                last = (
+                    await conn.execute(
+                        text(
+                            "SELECT address, zipcode FROM loan_applications "
+                            "WHERE customer_email = :email ORDER BY created_at DESC, id DESC LIMIT 1"
+                        ),
+                        {"email": customer_email},
+                    )
+                ).first()
     except Exception as exc:
         logger.exception("account identity check failed")
         raise HTTPException(status_code=503, detail="service temporarily unavailable") from exc
-    if first is not None and _person_key(*first) != _person_key(payload["first_name"], payload["last_name"]):
+    if first is None:
+        return True
+    if _person_key(*first) != _person_key(payload["first_name"], payload["last_name"]):
         logger.warning("customer pull refused: name differs from the account's earlier pulls")
         raise HTTPException(
             status_code=403,
             detail="credit checks on this account can only be run for the account holder",
         )
+    if last is not None and _address_key(*last) != _address_key(payload.get("address"), payload.get("zip_code")):
+        # No address or email in the line — the saved rows hold both for an investigation
+        logger.info("customer pull from a different address than the account's last pull")
+    return False
+
+
+def _address_key(address: str | None, zipcode: str | None) -> tuple[str, str]:
+    return " ".join(str(address or "").split()).lower(), str(zipcode or "").strip()
 
 
 async def _enforce_dealer_limit(dealer_id: str) -> None:

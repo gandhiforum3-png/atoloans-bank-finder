@@ -87,3 +87,10 @@ def test_profile_edit_does_not_unlock(browser):
     assert _pull(browser, OWNER).status_code == 200
     _sql("UPDATE users SET first_name = 'Someone', last_name = :l WHERE email = :e", l=STRANGER, e=EMAIL)
     assert _pull(browser, STRANGER, first_name="Someone").status_code == 403
+
+
+def test_profile_takes_the_locked_name(browser):
+    _sql("UPDATE users SET first_name = 'Typed', last_name = 'Before' WHERE email = :e", e=EMAIL)
+    assert _pull(browser, OWNER).status_code == 200
+    row = _sql("SELECT first_name, last_name FROM users WHERE email = :e", e=EMAIL)[0]
+    assert (row["first_name"], row["last_name"]) == ("Ada", OWNER)
