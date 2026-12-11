@@ -52,18 +52,17 @@ class Settings(BaseSettings):
     # network so a dealer's pull only matches banks they work with.
     dealer_hub_base_url: str = "http://localhost:8000"
 
-    # Browser origins allowed to call /findback with the customer session cookie
+    # Browser origins allowed to call /findback (the customer site; the gateway's cookie)
     # (comma-separated). Cross-origin writes from any other Origin get 403.
     cors_origins: str = "http://localhost:5173,http://localhost:5174"
 
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
 
-    # Customer sign-in via the gateway (auth plan step 3), as in atoloan-backend.
-    # AUTH_MODE: cookie (default: atoloan-backend's session cookie) | both (the
-    # gateway's access token when present, else the cookie) | token (token only).
-    # AUTH_ISSUER is Hydra's issuer; the token's audience must include AUTH_AUDIENCE.
-    auth_mode: str = "cookie"
+    # Customers sign in at auth.<domain> (atoloans-auth + Hydra); their access token
+    # arrives as X-Auth-Request-Access-Token (the gateway) or Authorization: Bearer,
+    # checked with atoloans-auth-client: issued by AUTH_ISSUER, audience including
+    # AUTH_AUDIENCE. Without AUTH_ISSUER, signed-in customers get 503.
     auth_issuer: str = ""
     auth_audience: str = "atoloans-api"
 

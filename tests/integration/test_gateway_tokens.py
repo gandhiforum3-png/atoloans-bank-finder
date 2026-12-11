@@ -23,6 +23,8 @@ import app.db as db
 from app.core.config import get_settings
 from tests.integration.conftest import db_available
 
+_REAL_TOKEN_VERIFIER = customer_session.token_verifier
+
 pytestmark = pytest.mark.skipif(not db_available(), reason="local Postgres not reachable")
 
 ISSUER = "https://auth.atoloans.test"
@@ -47,7 +49,7 @@ def _token(sub, typ="customer", key=KEY):
 def _request(headers=None, cookie=None):
     raw = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
     if cookie:
-        raw.append((b"cookie", f"{customer_session.CUSTOMER_COOKIE}={cookie}".encode()))
+        raw.append((b"cookie", f"atoloan_customer_session={cookie}".encode()))
     return Request({"type": "http", "headers": raw, "method": "POST", "path": "/findback"})
 
 
@@ -65,7 +67,6 @@ def _run(coro):
 @pytest.fixture
 def state(monkeypatch):
     s = {}
-    monkeypatch.setattr(get_settings(), "auth_mode", "both")
     verifier = TokenVerifier(issuer=ISSUER, audience="atoloans-api", transport=_transport(s))
     monkeypatch.setattr(customer_session, "token_verifier", lambda: verifier)
     return s
@@ -107,8 +108,15 @@ def test_jwks_down_is_503(state, account):
     assert exc.value.status_code == 503
 
 
-def test_token_mode_ignores_cookies_and_cookie_mode_ignores_tokens(state, account, monkeypatch):
-    monkeypatch.setattr(get_settings(), "auth_mode", "token")
-    assert _run(customer_session.optional_customer(_request(cookie="whatever"))) is None
-    monkeypatch.setattr(get_settings(), "auth_mode", "cookie")
-    assert _run(customer_session.optional_customer(_request({"X-Auth-Request-Access-Token": _token(account["id"])}))) is None
+def test_no_token_is_nobody_and_the_old_session_cookie_is_ignored(state, account):
+    assert _run(customer_session.optional_customer(_request())) is None
+    assert _run(customer_session.optional_customer(_request(cookie="a-session-from-before-the-gateway"))) is None
+
+
+def test_no_issuer_configured_is_503(account, monkeypatch):
+    monkeypatch.setattr(get_settings(), "auth_issuer", "")
+    monkeypatch.setattr(customer_session, "_verifier", None)
+    monkeypatch.setattr(customer_session, "token_verifier", _REAL_TOKEN_VERIFIER)
+    with pytest.raises(HTTPException) as exc:
+        _run(customer_session.optional_customer(_request({"X-Auth-Request-Access-Token": _token(account["id"])})))
+    assert exc.value.status_code == 503

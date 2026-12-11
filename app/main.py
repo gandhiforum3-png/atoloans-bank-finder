@@ -2,8 +2,8 @@
 ATOLoan bank finder: POST /findback runs the 700Credit soft pull, matches the
 applicant to lenders, and saves the loan application.
 
-Called by signed-in customers from the browser (session cookie issued by
-atoloan-backend) and by dealer-hub-backend (X-Service-Token).
+Called by signed-in customers from the browser, through the gateway (their access
+token from atoloans-auth), and by dealer-hub-backend (X-Service-Token).
 """
 import logging
 
@@ -33,7 +33,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=True,  # customer session cookie; origins stay an explicit list
+    allow_credentials=True,  # the gateway's session cookie; origins stay an explicit list
     allow_methods=["POST"],
     allow_headers=["Content-Type"],
 )
@@ -42,8 +42,8 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 @app.middleware("http")
-async def customer_session_guards(request: Request, call_next):
-    """CSRF guard for the customer cookie: browsers always send Origin on
+async def customer_guards(request: Request, call_next):
+    """CSRF guard, defence in depth behind the gateway's SameSite=Strict cookie: browsers always send Origin on
     cross-origin writes, including form posts that skip the CORS preflight.
     Server-to-server callers (dealer-hub) send no Origin and are unaffected.
     Responses carry applicant data, so they are never cached."""

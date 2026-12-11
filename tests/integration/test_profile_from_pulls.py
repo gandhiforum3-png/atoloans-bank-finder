@@ -12,7 +12,7 @@ from sqlalchemy import delete, text
 import app.db as db
 from app.models.loan_application_table import loan_applications_table as la
 from app.services.loan_applications import save_findback_result
-from tests.integration.conftest import create_session, db_available
+from tests.integration.conftest import db_available, sign_in
 
 pytestmark = pytest.mark.skipif(not db_available(), reason="local Postgres not reachable")
 
@@ -37,7 +37,6 @@ def email():
 
     async def cleanup(conn):
         await conn.execute(delete(la).where(la.c.email == address))
-        await conn.execute(text("DELETE FROM customer_sessions WHERE email = :e"), {"e": address})
         await conn.execute(text("DELETE FROM users WHERE email = :e"), {"e": address})
 
     _run(cleanup)
@@ -64,20 +63,20 @@ def _profile(email):
 
 
 def test_first_verified_pull_fills_empty_profile(email):
-    _run(lambda c: create_session(c, email))
+    _run(lambda c: sign_in(c, email))
     _run(_pull(email, "Jane", "1 Main St", customer_email=email))
     assert _profile(email) == ("Jane", "Doe", "1 Main St", "San Francisco", "CA", "94102", "4155550100")
 
 
 def test_later_pulls_never_overwrite_the_profile(email):
-    _run(lambda c: create_session(c, email))
+    _run(lambda c: sign_in(c, email))
     _run(_pull(email, "Jane", "1 Main St", customer_email=email))
     _run(_pull(email, "Janet", "9 New St", customer_email=email))
     assert _profile(email)[:3] == ("Jane", "Doe", "1 Main St")
 
 
 def test_dealer_pull_never_touches_an_account_profile(email):
-    _run(lambda c: create_session(c, email))
+    _run(lambda c: sign_in(c, email))
     _run(_pull(email, "Mallory", "6 Fake St", customer_email=None))
     assert _profile(email)[:3] == ("", "", None)
 
@@ -96,7 +95,7 @@ def test_dealer_entered_email_is_normalised(email):
 def test_first_pull_sets_the_profile_name_it_locks_to(email):
     """The account's first pull fixes the name its later pulls must match, so the
     profile takes that name even if the customer had typed another one before."""
-    _run(lambda c: create_session(c, email))
+    _run(lambda c: sign_in(c, email))
     _run(lambda c: c.execute(text("UPDATE users SET first_name = 'Edited', last_name = 'Earlier' WHERE email = :e"), {"e": email}))
     _run(_pull(email, "Jane", "1 Main St", customer_email=email, lock_profile_name=True))
     assert _profile(email)[:3] == ("Jane", "Doe", "1 Main St")

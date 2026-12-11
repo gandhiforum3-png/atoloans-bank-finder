@@ -5,7 +5,7 @@ the applicant to lenders, saves the loan application, and emails the applicant a
 Moved out of `atoloan-backend` unchanged — same request, same response.
 
 ```
-customer browser (session cookie) ─┐
+customer browser (access token) ──┐
 dealer-hub-backend (X-Service-Token) ┴─► POST /findback
                                            ├─ auth, consent, per-applicant/account/dealer daily caps, pull lock
                                            ├─ 700Credit soft pull
@@ -19,17 +19,15 @@ dealer-hub-backend (X-Service-Token) ┴─► POST /findback
 | Caller | Auth | Gets |
 |---|---|---|
 | dealer-hub-backend `/soft-pull` | `X-Service-Token` (dealer-hub's own token, `TOKEN_FROM_DEALER_HUB`), `dealer_id` in the body | credit summary (`prequal`), all offers with tiers, `credit_report` (signed 700Credit report link) |
-| customer browser (atoloan-ui) | `atoloan_customer_session` cookie | offers without score or tier |
+| customer browser (atoloan-ui), through the gateway | access token (`X-Auth-Request-Access-Token`, or `Authorization: Bearer`) | offers without score or tier |
 
-Customers sign in on **atoloan-backend** (`/auth/request-code`, `/auth/verify-code`), which
-issues the cookie. This service only checks it against the shared `customer_sessions` /
-`users` tables, so the browser must send that cookie here:
-
-- **Deployed:** serve `/findback` on the **same host** as atoloan-backend (an ingress path
-  rule `/findback → atoloans-bank-finder`). The cookie is host-only, so a separate hostname
-  would not receive it.
-- **Locally:** cookies ignore the port, so `http://localhost:8003/findback` receives the
-  cookie set by `http://localhost:8001`.
+Customers sign in at `auth.<domain>` (atoloans-auth + Hydra). The gateway (oauth2-proxy)
+on the API host keeps their session and passes their access token to `/findback`, which
+is served on that host (`api.<domain>/findback`, atoloan-infra's
+`gateway-bank-finder-aws-<env>.yaml`). This service checks the token with
+atoloans-auth-client (`AUTH_ISSUER`, `AUTH_AUDIENCE`) and reads the account from the shared
+`users` table on every request, so a disabled or closed account is refused at once.
+Locally, send `Authorization: Bearer <access token>` from a local atoloans-auth + Hydra.
 
 ### Credit report iFrame
 
@@ -66,7 +64,7 @@ calls send no `Origin` and are unaffected. Responses are `Cache-Control: no-stor
 ## Database
 
 Shared atoloan PostgreSQL. Reads `bank_info`, `loan_program_items`, `rate_policy_items`,
-`zipcode`, `customer_sessions`; writes `users` and `loan_applications`. The schema is owned
+`zipcode`; reads and writes `users`, writes `loan_applications`. The schema is owned
 and migrated by **atoloan-backend** (`scripts/run_migrations.py`) — run its migrations first,
 and keep `app/models/*_table.py` in step with its copies.
 
@@ -102,7 +100,7 @@ named rows and delete them afterwards.
 | `TOKEN_TO_DEALER_HUB` | — | sent to dealer-hub for bank networks |
 | `SERVICE_TOKEN` / `ACCEPT_SHARED_SERVICE_TOKEN` | — / true | old shared token: used where a pair's token is unset, accepted with a warning until switched off |
 | `DEALER_HUB_BASE_URL` | http://localhost:8000 | dealer bank networks |
-| `CORS_ORIGINS` | http://localhost:5173,http://localhost:5174 | browser origins allowed with the cookie |
+| `CORS_ORIGINS` | http://localhost:5173,http://localhost:5174 | browser origins allowed to call `/findback` (credentials: the gateway's cookie) |
 | `AWS_REGION` / `SES_SENDER_EMAIL` | us-east-2 / no-reply@atoloan.com | summary email |
 | `ENABLE_DOCS` | false | expose `/docs` |
-| `AUTH_MODE` / `AUTH_ISSUER` / `AUTH_AUDIENCE` | cookie / — / atoloans-api | customer sign-in: `cookie` (atoloan-backend's session cookie), `both` (the gateway's access token when present, else the cookie) or `token`; tokens checked with atoloans-auth-client (private git dependency) |
+| `AUTH_ISSUER` / `AUTH_AUDIENCE` | — / atoloans-api | customers' access tokens, checked with atoloans-auth-client (private git dependency); without `AUTH_ISSUER`, signed-in customers get 503 |

@@ -15,11 +15,11 @@ import app.db as db
 from app.api import findback as findback_module
 from app.main import app
 from app.models.prequal_result import PrequalResult
-from tests.integration.conftest import create_session, db_available
+from tests.integration.conftest import TOKEN_HEADER, db_available, sign_in
 
 pytestmark = [
     pytest.mark.skipif(not db_available(), reason="local Postgres not reachable"),
-    pytest.mark.anonymous_customer,  # a real session cookie, checked against customer_sessions
+    pytest.mark.anonymous_customer,  # a real access token, checked against users
     pytest.mark.real_applicant_limit,
     pytest.mark.real_pull_lock,
     pytest.mark.real_account_identity,
@@ -36,7 +36,7 @@ def _sql(statement, **params):
         try:
             async with engine.begin() as conn:
                 if statement == "session":
-                    return await create_session(conn, EMAIL)
+                    return await sign_in(conn, EMAIL)
                 result = await conn.execute(text(statement), params)
                 return result.mappings().all() if result.returns_rows else None
         finally:
@@ -58,10 +58,9 @@ def browser(monkeypatch):
     monkeypatch.setattr(findback_module, "_send_summary_email_task", lambda **_: None)
     monkeypatch.setattr(db, "_engine", create_async_engine(db.get_database_url(), poolclass=NullPool))
     c = TestClient(app, headers={"Origin": "http://localhost:5173"})
-    c.cookies.set("atoloan_customer_session", _sql("session"))
+    c.headers[TOKEN_HEADER] = _sql("session")
     yield c
     _sql("DELETE FROM loan_applications WHERE customer_email = :e", e=EMAIL)
-    _sql("DELETE FROM customer_sessions WHERE email = :e", e=EMAIL)
     _sql("DELETE FROM users WHERE email = :e", e=EMAIL)
 
 
