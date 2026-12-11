@@ -19,3 +19,6 @@ pytest-asyncio==1.4.0
 python-dotenv==1.2.3
 # transitive (requests/boto3/httpx) — pinned past PYSEC-2026-4175..4177
 urllib3==2.8.0
+# Checks the gateway's access tokens (auth plan step 3). Private repo: CI and the
+# Docker build fetch it with a read-only token (AUTH_CLIENT_READ_TOKEN / github_token)
+atoloans-auth-client @ git+https://github.com/gandhiforum3-png/atoloan-auth.git@client-v0.2.0#subdirectory=client
