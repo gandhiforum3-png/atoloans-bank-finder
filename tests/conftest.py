@@ -18,6 +18,10 @@ def _service_token(monkeypatch):
     from app.core.config import get_settings
 
     monkeypatch.setattr(get_settings(), "service_token", TEST_SERVICE_TOKEN)
+    # Per-caller tokens off unless a test sets them, whatever a local .env holds
+    for name in ("token_from_dealer_hub", "token_to_dealer_hub"):
+        monkeypatch.setattr(get_settings(), name, "")
+    monkeypatch.setattr(get_settings(), "accept_shared_service_token", True)
     # A developer's local .env may set SKIP_PULL_LIMITS; the limit tests need the caps on.
     monkeypatch.setattr(get_settings(), "skip_pull_limits", False)
 
