@@ -27,7 +27,8 @@ def token_verifier() -> TokenVerifier:
         if not settings.auth_issuer:
             logger.error("AUTH_ISSUER is not set: customer sign-in is unavailable")
             raise HTTPException(status_code=503, detail="sign-in check unavailable")
-        _verifier = TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience)
+        _verifier = TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience,
+                                  jwks_url=settings.auth_jwks_url or None)
     return _verifier
 
 
@@ -55,6 +56,9 @@ async def _account(account_id: str) -> dict | None:
 async def optional_customer(request: Request) -> dict | None:
     """The signed-in customer's profile, or None (no token, a bad one, or an
     account that is unknown, disabled or closed)."""
+    # dealer-hub acting for a dealer (service_auth.py): never a customer, whatever else it carries
+    if request.headers.get("x-dealer-access-token"):
+        return None
     access_token = _gateway_token(request)
     if not access_token:
         return None

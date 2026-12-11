@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.models.prequal_result import PrequalResult
 from app.services.loan_applications import save_findback_result
+from tests.tokens import dealer_headers
 
 
 # ---------------------------------------------------------------------------
@@ -50,8 +51,8 @@ def _dummy_prequal(result_code: str = "0", score: int = 740) -> PrequalResult:
     )
 
 
-# dealer_id is trusted only from dealer-hub, which authenticates with this token.
-DEALER_HEADERS = {"X-Service-Token": "test-service-token"}
+# dealer_id comes only from the dealer's own token, which dealer-hub forwards
+DEALER_HEADERS = dealer_headers("D-001")
 
 FLAT_PAYLOAD = {
     "first_name": "Jane",
@@ -293,7 +294,7 @@ class TestFindbackRouterFields:
             # email intentionally omitted
         }
         # Only dealer-hub must send an email — a customer's comes from the session
-        resp = client.post("/findback", json=payload, headers={"X-Service-Token": "test-service-token"})
+        resp = client.post("/findback", json=payload, headers=dealer_headers())
 
         assert resp.status_code == 400
         assert "email" in resp.json()["detail"]
@@ -313,7 +314,7 @@ class TestFindbackRouterFields:
                 # email intentionally omitted
             }
         }
-        resp = client.post("/findback", json=payload, headers={"X-Service-Token": "test-service-token"})
+        resp = client.post("/findback", json=payload, headers=dealer_headers())
 
         assert resp.status_code == 400
         assert "email" in resp.json()["detail"]
@@ -363,7 +364,7 @@ class TestFindbackRouterFields:
 
         monkeypatch.setattr("app.api.findback.save_findback_result", _failing_save)
 
-        resp = _client().post("/findback", json=FLAT_PAYLOAD, headers={"X-Service-Token": "test-service-token"})
+        resp = _client().post("/findback", json=FLAT_PAYLOAD, headers=dealer_headers())
 
         assert resp.status_code == 200
         body = resp.json()
@@ -625,7 +626,7 @@ class TestFindbackRouterFields:
         save_mock = self._mock_save(monkeypatch)
 
         payload = {**FLAT_PAYLOAD, "dealer_id": "DLR-000004", "answers": {"vehicle-price": "30000"}}
-        resp = _client().post("/findback", json=payload, headers=DEALER_HEADERS)
+        resp = _client().post("/findback", json=payload, headers=dealer_headers("DLR-000004"))
 
         assert resp.status_code == 200
         assert resp.json()["matched_banks"] == [offer_a]

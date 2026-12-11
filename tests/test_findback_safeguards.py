@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.api import findback as findback_module
 from app.models.prequal_result import PrequalResult
+from tests.tokens import dealer_headers
 
 PAYLOAD = {
     "first_name": "Jane", "last_name": "Doe", "email": "jane@example.com",
@@ -78,7 +79,7 @@ def test_customer_cannot_attribute_pull_to_a_dealer(client):
 
 
 def test_dealer_hub_pull_records_dealer(client):
-    client.post("/findback", json={**PAYLOAD, "dealer_id": "DLR-000001"}, headers={"X-Service-Token": "test-service-token"})
+    client.post("/findback", json={**PAYLOAD, "dealer_id": "DLR-000001"}, headers=dealer_headers())
     assert client.save.call_args.kwargs["dealer_id"] == "DLR-000001"
 
 
@@ -104,8 +105,8 @@ def test_customer_response_has_offer_not_credit_result(client):
 
 
 @pytest.mark.anonymous_customer
-def test_service_token_pull_unchanged(client):
-    resp = client.post("/findback", json=PAYLOAD, headers={"X-Service-Token": "test-service-token"})
+def test_dealer_pull_gets_the_dealer_view(client):
+    resp = client.post("/findback", json=PAYLOAD, headers=dealer_headers())
     assert resp.status_code == 200
     assert "prequal" in resp.json()
     assert client.save.call_args.kwargs["customer_email"] is None
@@ -157,7 +158,7 @@ def test_per_dealer_daily_limit(client, monkeypatch, recent, expected):
     eng.connect = lambda: ctx
     monkeypatch.setattr(findback_module, "get_engine", lambda: eng)
 
-    resp = client.post("/findback", json={**PAYLOAD, "dealer_id": "DLR-000001"}, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json={**PAYLOAD, "dealer_id": "DLR-000001"}, headers=dealer_headers())
     assert resp.status_code == expected
 
 
@@ -184,7 +185,7 @@ def test_bank_finder_only_matches_approved_lenders():
 # --- Dealer bank network: a dealer's pull is matched only against banks they work with ---
 
 PRICED = {**PAYLOAD, "answers": {"vehicle-price": "30000"}, "otherDownPayment": "5000"}
-DEALER_HEADERS = {"X-Service-Token": "test-service-token"}
+DEALER_HEADERS = dealer_headers()
 
 
 @pytest.fixture
@@ -205,8 +206,9 @@ def test_dealer_pull_searches_only_dealer_network(client, bank_finder):
 
 
 def test_non_dealer_pull_searches_all_banks(client, bank_finder):
+    # A customer's own pull: no dealer, so no dealer network
     finder, network = bank_finder
-    client.post("/findback", json=PRICED, headers=DEALER_HEADERS)
+    client.post("/findback", json=PRICED)
     network.assert_not_awaited()
     assert finder.call_args.kwargs["bank_ids"] is None
 
@@ -248,28 +250,6 @@ def test_bank_finder_restricts_to_given_bank_ids(monkeypatch, bank_ids, searched
     else:
         rate.assert_not_awaited()
         assert result is None
-
-
-def test_dealer_hub_client_sends_service_token(monkeypatch):
-    import asyncio
-
-    import httpx
-
-    from app.core.config import get_settings
-    from app.integrations import dealer_hub
-
-    seen = {}
-
-    def handler(request):
-        seen["url"], seen["token"] = str(request.url), request.headers.get("x-service-token")
-        return httpx.Response(200, json={"dealer_id": "DLR-000001", "bank_ids": [3, 5]})
-
-    real_client = httpx.AsyncClient
-    monkeypatch.setattr(dealer_hub.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
-    monkeypatch.setattr(get_settings(), "dealer_hub_base_url", "http://hub:8001/")
-
-    assert asyncio.run(dealer_hub.get_dealer_bank_ids("DLR-000001")) == [3, 5]
-    assert seen == {"url": "http://hub:8001/internal/dealers/DLR-000001/bank-ids", "token": "test-service-token"}
 
 
 # --- Real credit score, save retry, applicant lock ---
@@ -348,9 +328,15 @@ def test_dealer_hub_client_encodes_dealer_id(monkeypatch):
 
     import httpx
 
+    from app.core import service_auth
     from app.core.config import get_settings
     from app.integrations import dealer_hub
 
+    class _Source:
+        async def headers(self, audience, scopes):
+            return {"Authorization": "Bearer t"}
+
+    monkeypatch.setattr(service_auth, "token_source", lambda: _Source())
     seen = {}
 
     def handler(request):
@@ -387,25 +373,25 @@ def test_dealer_hub_bureau_choice_reaches_700credit(client, monkeypatch, bureau)
                         "address": "1 Main St", "city": "SF", "state": "CA", "zip": "94102"},
         "bureau": bureau, "consent": True, "dealer_id": "DLR-000001",
     }
-    resp = client.post("/findback", json=body, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json=body, headers=dealer_headers())
     assert resp.status_code == 200
     assert sent["bureau"] == bureau
 
 
 def test_unknown_bureau_is_refused_before_any_pull(client):
-    resp = client.post("/findback", json={**PAYLOAD, "bureau": "ABC"}, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json={**PAYLOAD, "bureau": "ABC"}, headers=dealer_headers())
     assert resp.status_code == 400
     assert client.credit.calls == 0
 
 
 def test_bureau_is_returned_and_saved(client):
-    resp = client.post("/findback", json={**PAYLOAD, "bureau": "EFX"}, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json={**PAYLOAD, "bureau": "EFX"}, headers=dealer_headers())
     assert resp.json()["prequal"]["bureau"] == "EFX"
     assert client.save.call_args.kwargs["prequal"]["bureau"] == "EFX"
 
 
 def test_bureau_defaults_to_transunion(client):
-    resp = client.post("/findback", json=PAYLOAD, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json=PAYLOAD, headers=dealer_headers())
     assert resp.json()["prequal"]["bureau"] == "TU"
 
 

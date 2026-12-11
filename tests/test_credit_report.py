@@ -15,8 +15,9 @@ from app.core.config import get_settings
 from app.integrations.seven_hundred import SevenHundredCreditClient
 from app.models.prequal_result import PrequalResult
 from app.services import credit_report as link_service
+from tests.tokens import dealer_headers, dealer_token, service_token
 
-SERVICE = {"X-Service-Token": "test-service-token"}
+SERVICE = dealer_headers()
 UNSIGNED = "https://www.700creditsolution.com/XmlGatewayIframe.aspx?url=03907880-fff1&user=IFRAMEPS"
 SIGNED = UNSIGNED + "&expiresAt=2026-12-09T18:54:33.3645730Z&signedBy=DealerHubDLR000001&signature=abc"
 
@@ -181,8 +182,24 @@ def test_report_link_for_own_application(report_client):
 def test_report_link_needs_service_token(report_client):
     # A signed-in customer (the default test session) is not enough
     assert report_client.get(URL).status_code == 401
-    assert report_client.get(URL, headers={"X-Service-Token": "wrong"}).status_code == 401
+    assert report_client.get(URL, headers={"Authorization": "Bearer wrong", "X-Dealer-Access-Token": dealer_token()}).status_code == 401
     assert report_client.state.retrieved == []
+
+
+def test_report_link_needs_the_report_scope_and_a_dealer(report_client):
+    pull_only = service_token(scopes=["softpull:run"])
+    assert report_client.get(URL, headers=dealer_headers(service=pull_only)).status_code == 403
+    assert report_client.get(URL, headers={"Authorization": f"Bearer {service_token()}"}).status_code == 401
+    assert report_client.state.retrieved == []
+
+
+def test_report_dealer_comes_from_the_dealers_token(report_client):
+    # The token's dealer, not the query's: another dealer's id in the query is refused
+    assert report_client.get(URL, headers=dealer_headers("DLR-000002")).status_code == 403
+    # Without the query parameter the token's dealer is used
+    assert report_client.get("/applications/7/credit-report", headers=SERVICE).status_code == 200
+    # Another dealer's token, no query: their own applications only (this one is DLR-000001's)
+    assert report_client.get("/applications/7/credit-report", headers=dealer_headers("DLR-000002")).status_code == 404
 
 
 @pytest.mark.parametrize("row", [

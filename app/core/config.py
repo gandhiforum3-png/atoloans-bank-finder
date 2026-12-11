@@ -35,21 +35,8 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-2"
     ses_sender_email: str = "no-reply@atoloan.com"
 
-    # Service-to-service tokens, one per caller-to-target pair (app/core/security.py).
-    # TOKEN_FROM_DEALER_HUB: what dealer-hub-backend sends here
-    # (atoloan/<env>/dealer-hub-to-bank-finder). TOKEN_TO_DEALER_HUB: what this
-    # service sends to dealer-hub (atoloan/<env>/bank-finder-to-dealer-hub).
-    # With neither set nor SERVICE_TOKEN, no caller is a service caller.
-    token_from_dealer_hub: str = ""
-    token_to_dealer_hub: str = ""
-    # Old shared secret, from before per-caller tokens: sent where a target's own
-    # token is unset, and accepted (with a warning) while ACCEPT_SHARED_SERVICE_TOKEN
-    # is true. Turn that off, then delete SERVICE_TOKEN, once the warnings stop.
-    service_token: str = ""
-    accept_shared_service_token: bool = True
-
-    # dealer-hub-backend, called (with token_for_dealer_hub) for a dealer's bank
-    # network so a dealer's pull only matches banks they work with.
+    # dealer-hub-backend, called (with this service's own service token) for a dealer's
+    # bank network so a dealer's pull only matches banks they work with.
     dealer_hub_base_url: str = "http://localhost:8000"
 
     # Browser origins allowed to call /findback (the customer site; the gateway's cookie)
@@ -65,6 +52,13 @@ class Settings(BaseSettings):
     # AUTH_AUDIENCE. Without AUTH_ISSUER, signed-in customers get 503.
     auth_issuer: str = ""
     auth_audience: str = "atoloans-api"
+    # Service tokens (auth plan step 4, app/core/service_auth.py): this service is the
+    # Hydra client AUTH_CLIENT_ID with AUTH_CLIENT_SECRET (unset = no bank-network
+    # lookups). AUTH_TOKEN_URL / AUTH_JWKS_URL only where the issuer URL isn't reachable.
+    auth_client_id: str = "bank-finder"
+    auth_client_secret: str = ""
+    auth_token_url: str = ""
+    auth_jwks_url: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(_ENV_FILE) if _ENV_FILE.exists() else None,
@@ -73,14 +67,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @property
-    def inbound_service_tokens(self) -> dict[str, str]:
-        """Caller name -> the token it sends here."""
-        return {"dealer-hub": self.token_from_dealer_hub}
-
-    @property
-    def token_for_dealer_hub(self) -> str:
-        return self.token_to_dealer_hub or self.service_token
 
     @property
     def cors_origins_list(self) -> list[str]:
