@@ -22,6 +22,10 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+        env: &private-repo  # atoloans-auth-client lives in the private atoloan-auth repo
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.AUTH_CLIENT_READ_TOKEN }}@github.com/gandhiforum3-png/atoloan-auth.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/gandhiforum3-png/atoloan-auth
       # integration/ needs Postgres with atoloan-backend's schema; unit tests mock 700Credit and the DB
       - run: python -m pytest -q --ignore=tests/integration
 
@@ -33,12 +37,15 @@ jobs:
           fetch-depth: 0 # gitleaks scans the whole history
       - name: Dependency CVEs
         run: pipx run pip-audit -r requirements.txt
+        env: *private-repo
       - name: SAST + secrets patterns
         run: pipx run semgrep scan --config p/default --config p/secrets --error --metrics off
       - name: Secrets in git history
         run: docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --no-banner --redact
       - name: Build image
-        run: docker build -t atoloan-bank-finder:ci .
+        run: docker build --secret id=github_token,env=AUTH_CLIENT_READ_TOKEN -t atoloan-bank-finder:ci .
+        env:
+          AUTH_CLIENT_READ_TOKEN: ${{ secrets.AUTH_CLIENT_READ_TOKEN }}
       - name: Image CVEs
         uses: aquasecurity/trivy-action@0.28.0
         with:

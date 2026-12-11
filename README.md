@@ -105,3 +105,4 @@ named rows and delete them afterwards.
 | `CORS_ORIGINS` | http://localhost:5173,http://localhost:5174 | browser origins allowed with the cookie |
 | `AWS_REGION` / `SES_SENDER_EMAIL` | us-east-2 / no-reply@atoloan.com | summary email |
 | `ENABLE_DOCS` | false | expose `/docs` |
+| `AUTH_MODE` / `AUTH_ISSUER` / `AUTH_AUDIENCE` | cookie / — / atoloans-api | customer sign-in: `cookie` (atoloan-backend's session cookie), `both` (the gateway's access token when present, else the cookie) or `token`; tokens checked with atoloans-auth-client (private git dependency) |

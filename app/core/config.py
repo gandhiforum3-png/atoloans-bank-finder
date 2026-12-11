@@ -59,6 +59,14 @@ class Settings(BaseSettings):
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
 
+    # Customer sign-in via the gateway (auth plan step 3), as in atoloan-backend.
+    # AUTH_MODE: cookie (default: atoloan-backend's session cookie) | both (the
+    # gateway's access token when present, else the cookie) | token (token only).
+    # AUTH_ISSUER is Hydra's issuer; the token's audience must include AUTH_AUDIENCE.
+    auth_mode: str = "cookie"
+    auth_issuer: str = ""
+    auth_audience: str = "atoloans-api"
+
     model_config = SettingsConfigDict(
         env_file=str(_ENV_FILE) if _ENV_FILE.exists() else None,
         env_file_encoding="utf-8",
