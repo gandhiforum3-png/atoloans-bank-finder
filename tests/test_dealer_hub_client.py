@@ -17,6 +17,18 @@ def _mock_settings(monkeypatch, base_url="http://dealerhub.test") -> None:
     monkeypatch.setattr(client_module, "get_settings", lambda: settings)
 
 
+class _Source:
+    async def headers(self, audience, scopes):
+        return {"Authorization": "Bearer t"}
+
+
+@pytest.fixture(autouse=True)
+def _service_token(monkeypatch):
+    from app.core import service_auth
+
+    monkeypatch.setattr(service_auth, "token_source", lambda: _Source())
+
+
 def _mock_transport(monkeypatch, handler) -> None:
     """Routes every httpx.AsyncClient() constructed inside the module under
     test through a fake transport instead of the real network."""

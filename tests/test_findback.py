@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main
 from app.models.prequal_result import PrequalResult
+from tests.tokens import dealer_headers
 
 # Load .env so real SEVENCREDIT_* values are available when this file is run
 # on its own (e.g. `pytest tests/test_findback.py`), matching the pattern in
@@ -76,7 +77,7 @@ def test_findback_success(monkeypatch) -> None:
     assert anon.status_code == 200
     assert "prequal" not in anon.json()
 
-    resp = client.post("/findback", json=payload, headers={"X-Service-Token": "test-service-token"})
+    resp = client.post("/findback", json=payload, headers=dealer_headers())
 
     print("findback response:", _human_readable(resp.json()))
     assert resp.status_code == 200
@@ -108,7 +109,7 @@ def test_findback_missing_credentials(monkeypatch) -> None:
     }
 
     resp = client.post(
-        "/findback", json=payload, headers={"X-Service-Token": "test-service-token"}
+        "/findback", json=payload, headers=dealer_headers()
     )
 
     assert resp.status_code == 400
@@ -142,7 +143,7 @@ def test_findback_integration(monkeypatch, caplog) -> None:
     )
 
     resp = client.post(
-        "/findback", json=payload, headers={"X-Service-Token": "test-service-token"}
+        "/findback", json=payload, headers=dealer_headers()
     )
 
     print(f"\n{'=' * 70}")

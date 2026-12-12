@@ -9,21 +9,29 @@ if str(ROOT) not in sys.path:
 import pytest
 
 
-TEST_SERVICE_TOKEN = "test-service-token"
-
-
 @pytest.fixture(autouse=True)
-def _service_token(monkeypatch):
-    """Known X-Service-Token for the routes that require one."""
+def _test_tokens(monkeypatch):
+    """Service, dealer and customer tokens signed with a local key (tests/tokens.py)."""
+    from app.core import service_auth
     from app.core.config import get_settings
+    from tests import tokens
 
-    monkeypatch.setattr(get_settings(), "service_token", TEST_SERVICE_TOKEN)
-    # Per-caller tokens off unless a test sets them, whatever a local .env holds
-    for name in ("token_from_dealer_hub", "token_to_dealer_hub"):
-        monkeypatch.setattr(get_settings(), name, "")
-    monkeypatch.setattr(get_settings(), "accept_shared_service_token", True)
+    settings = get_settings()
+    for name, value in {"auth_issuer": tokens.ISSUER, "auth_jwks_url": "", "auth_token_url": ""}.items():
+        monkeypatch.setattr(settings, name, value)
     # A developer's local .env may set SKIP_PULL_LIMITS; the limit tests need the caps on.
-    monkeypatch.setattr(get_settings(), "skip_pull_limits", False)
+    monkeypatch.setattr(settings, "skip_pull_limits", False)
+    from app.core import customer_session
+
+    caches = (service_auth._requirement, service_auth._acting_dealer, service_auth.token_source)
+    for cached in caches:
+        cached.cache_clear()
+    verifiers = {}
+    monkeypatch.setattr(service_auth, "_verifier", lambda audience: verifiers.setdefault(audience, tokens.verifier(audience)))
+    monkeypatch.setattr(customer_session, "_verifier", tokens.verifier("atoloans-api"))
+    yield
+    for cached in caches:  # the originals, even if a test replaced the module attribute
+        cached.cache_clear()
 
 
 @pytest.fixture(autouse=True)

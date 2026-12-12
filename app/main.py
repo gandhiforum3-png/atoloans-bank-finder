@@ -3,7 +3,8 @@ ATOLoan bank finder: POST /findback runs the 700Credit soft pull, matches the
 applicant to lenders, and saves the loan application.
 
 Called by signed-in customers from the browser, through the gateway (their access
-token from atoloans-auth), and by dealer-hub-backend (X-Service-Token).
+token from atoloans-auth), and by dealer-hub-backend for a dealer (its service token
+from Hydra plus the dealer's own token; app/core/service_auth.py).
 """
 import logging
 

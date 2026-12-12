@@ -2,9 +2,10 @@
 GET /applications/{id}/credit-report: a fresh signed link to the 700Credit
 credit report iFrame for an application a dealer ran.
 
-dealer-hub only (X-Service-Token). dealer-hub passes the signed-in dealer's own
-dealer_id, and an application run by another dealer — or by a customer on the
-public site — is a 404, the same as one that doesn't exist.
+dealer-hub only, acting for a dealer: its service token (scope creditreports:read)
+and the dealer's own token in X-Dealer-Access-Token, whose dealer_id is the only one
+used. An application run by another dealer — or by a customer on the public site —
+is a 404, the same as one that doesn't exist.
 
 The report is fetched again from 700Credit by the stored Transid (no new bureau
 inquiry), since the iFrame URL itself is never stored.
@@ -15,8 +16,8 @@ import logging
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import text
 
+from app.core import service_auth
 from app.core.config import get_settings
-from app.core.security import log_service_call, service_caller
 from app.db import get_engine
 from app.integrations.seven_hundred import SevenHundredCreditClient
 from app.services.credit_report import sign_report_link
@@ -32,12 +33,13 @@ _NOT_FOUND = "no credit report for this application"
 async def credit_report_link(
     application_id: int,
     request: Request,
-    dealer_id: str = Query(..., min_length=1, max_length=20),
+    dealer_id: str | None = Query(default=None, max_length=20),
 ) -> dict:
-    caller = service_caller(request.headers.get("x-service-token", ""))
-    if caller is None:
-        raise HTTPException(status_code=401, detail="service token required")
-    log_service_call(caller, request)
+    dealer = await service_auth.dealer_call(request, "creditreports:read")
+    # Optional, for callers that still send it: it must be the token's dealer
+    if dealer_id and dealer_id != dealer.dealer_id:
+        raise HTTPException(status_code=403, detail="dealer_id doesn't match the dealer's token")
+    dealer_id = dealer.dealer_id
 
     try:
         async with get_engine().connect() as conn:

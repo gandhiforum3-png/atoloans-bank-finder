@@ -10,11 +10,10 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import text
 
+from app.core import service_auth
 from app.core.config import get_settings
 from app.core.customer_session import optional_customer
 from app.core.security import client_ip as _client_ip
-from app.core.security import log_service_call
-from app.core.security import service_caller as calling_service
 from app.db import get_engine
 from app.integrations.dealer_hub import get_dealer_bank_ids
 from app.integrations.seven_hundred import SevenHundredCreditClient
@@ -29,6 +28,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["findback"])
 
 _BUREAUS = {"TU", "XPN", "EFX"}
+DEALER_TOKEN_HEADER = "x-dealer-access-token"
 _MAX_PULLS_PER_APPLICANT_PER_DAY = 3
 _MAX_PULLS_PER_ACCOUNT_PER_DAY = 3
 _MAX_PULLS_PER_DEALER_PER_DAY = 200
@@ -70,18 +70,20 @@ async def _findback(
     Submit a pre-qualification request to 700Credit then run the bank finder
     to return the best rate offer alongside the credit result.
 
-    Callers: dealer-hub (X-Service-Token) or a signed-in customer — never
-    anonymous. A customer's email always comes from their session.
+    Callers: dealer-hub acting for a dealer (its service token, scope softpull:run,
+    plus the dealer's own token in X-Dealer-Access-Token), or a signed-in customer.
+    Never anonymous, never both. A customer's email always comes from their token's
+    account; a dealer pull's dealer_id only from the dealer's token.
 
     The bank finder step is best-effort: if parameters are missing or the DB
     is unavailable the endpoint still returns the 700Credit result.
     """
-    caller = calling_service(request.headers.get("x-service-token", ""))
-    service_caller = caller is not None
-    if caller:
-        log_service_call(caller, request)
-    if not service_caller and customer is None:
+    dealer = None
+    if request.headers.get(DEALER_TOKEN_HEADER):
+        dealer = await service_auth.dealer_call(request, "softpull:run")
+    elif customer is None:
         raise HTTPException(status_code=401, detail="sign in required")
+    service_caller = dealer is not None
     customer_email = None if service_caller else customer["email"]
 
     payload = await request.json()
@@ -126,9 +128,11 @@ async def _findback(
     if original_payload.get("consent") is not True:
         raise HTTPException(status_code=400, detail="the applicant's consent to a soft credit check is required")
 
-    # dealer_id is trusted only from dealer-hub (service token) — a customer
-    # must not be able to attribute a pull to some dealer.
-    dealer_id = str(original_payload["dealer_id"])[:20] if service_caller and original_payload.get("dealer_id") else None
+    # dealer_id only from the dealer's own signed token: a customer can't attribute a
+    # pull to a dealer, and dealer-hub can't attribute one to another dealer
+    dealer_id = dealer.dealer_id if dealer else None
+    if dealer and original_payload.get("dealer_id") not in (None, "", dealer_id):
+        raise HTTPException(status_code=403, detail="dealer_id doesn't match the dealer's token")
     client_ip = _client_ip(request)
 
     keys = [f"credit-pull-applicant:{payload['first_name']}|{payload['last_name']}|{payload['zip_code']}".lower()]

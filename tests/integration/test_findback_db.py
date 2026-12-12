@@ -5,6 +5,7 @@ row is saved with that offer. Cleans up after itself.
 """
 import asyncio
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ from app.api import findback as findback_module
 from app.main import app
 from app.models.prequal_result import PrequalResult
 from tests.integration.conftest import db_available
+from tests.tokens import dealer_headers
 
 pytestmark = [
     pytest.mark.skipif(not db_available(), reason="local Postgres not reachable"),
@@ -88,7 +90,9 @@ def test_dealer_pull_matches_lender_returns_terms_and_saves(lender, monkeypatch)
         "answers": {"vehicle-price": "30000", "vehicle-type": "Used", "vehicle-mileage": "40000", "monthly-income": "6000"},
         "otherDownPayment": "5000",
     }
-    resp = TestClient(app).post("/findback", json=payload, headers={"X-Service-Token": "test-service-token"})
+    # dealer-hub acting for a dealer whose bank network holds this lender
+    monkeypatch.setattr(findback_module, "get_dealer_bank_ids", AsyncMock(return_value=[lender]))
+    resp = TestClient(app).post("/findback", json=payload, headers=dealer_headers())
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
